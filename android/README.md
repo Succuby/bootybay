@@ -14,11 +14,21 @@ OpenVPN engine to be provided by an **ics-openvpn-derived** library
   decoded profile is handed to the OpenVPN engine.
 - Gradle (Kotlin DSL) + version catalog + manifest + minimal Material3 UI.
 
-## Not wired yet
-- **OpenVPN engine (ics-openvpn).** No official Maven artifact exists; integrate
-  as a Gradle module (git submodule of `schwabe/ics-openvpn` → include its
-  `:main`, or a locally built AAR) and delegate the tunnel from
-  `BootyBayVpnService`. See the TODO in `app/build.gradle.kts`.
+## OpenVPN engine (B1, in progress)
+`schwabe/ics-openvpn` is now vendored as a git submodule at
+[`ics-openvpn/`](ics-openvpn/) (with its native submodules: openssl, openvpn,
+openvpn3, mbedtls, lz4, asio). Two things remain to make Connect tunnel:
+
+1. **Build the native engine.** ics-openvpn compiles OpenVPN + OpenSSL from C
+   via the NDK (cmake + swig + perl). It builds cleanly on **Linux**; on Windows
+   it's painful and this PC currently lacks the NDK/cmake and has no working WSL.
+   **Recommended path: a GitHub Actions (Linux) build** that produces the APK as
+   a CI artifact — reproducible, no local native toolchain needed.
+2. **Consume it.** ics-openvpn's `:main` is an *application* module, so it can't
+   be a plain `implementation(project(...))` dependency. Either add a thin
+   library shim around it, or build its APK/AAR in CI. Then delegate from
+   `BootyBayVpnService` using `de.blinkt.openvpn` (`ConfigParser` → `VpnProfile`
+   → `VPNLaunchHelper.startOpenVpn`).
 - **Launcher icon.** Uses the Android default for now; the pirate logo
   (`../assets/bootybay-logo.png`) comes later via Asset Studio / mipmaps.
 - Pirate-map UI (ship/flag) — currently a plain list; the map comes with the engine.
