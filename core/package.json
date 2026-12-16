@@ -1,0 +1,19 @@
+{
+  "name": "@bootybay/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VPN Gate free-relay ingestion for BootyBay (fetch, parse, decode, sort).",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "fetch": "node --experimental-strip-types src/cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}

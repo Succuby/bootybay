@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+build/
+out/
+target/
+*.tsbuildinfo
+
+# Desktop (Tauri/Electron) build artifacts
+desktop/src-tauri/target/
+desktop/release/
+*.msi
+*.exe
+!**/assets/**/*.exe
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Bundled VPN binaries / drivers (fetched at build time, not committed)
+vendor/openvpn/
+vendor/wintun/
+*.sys
+
+# Secrets / signing — never commit
+*.p12
+*.pem
+*.key
+*.cer
+signing.properties
+.env
+.env.*
+!.env.example
+
+# Logs & scratch
+*.log
+logs/
+.DS_Store
+Thumbs.db
