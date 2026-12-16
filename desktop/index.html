@@ -9,49 +9,83 @@
   </head>
 
   <body>
-    <main class="chart">
-      <header class="topbar">
-        <div class="brand">
-          <span class="flag" id="flag">🏴‍☠️</span>
-          <h1>BootyBay</h1>
-        </div>
-        <div class="status" id="status">Charting the free seas…</div>
-      </header>
+    <svg id="chart" aria-label="World chart of free VPN ports"></svg>
 
-      <section class="map" id="map">
-        <div class="ship" id="ship">⛵</div>
-        <div class="compass">N</div>
-      </section>
+    <!-- brand cartouche -->
+    <header class="cartouche">
+      <div class="cartouche-title">BootyBay</div>
+      <div class="cartouche-sub">A Chart of Free Ports &middot; Anno MMXXVI</div>
+    </header>
 
-      <section class="controls">
-        <div class="controls-left">
-          <button id="fastest" class="btn btn-gold">Sail to fastest port</button>
-          <label class="stealth">
-            <input type="checkbox" id="stealth" checked />
-            Stealth (prefer TCP/443)
-          </label>
-        </div>
-        <button id="refresh" class="btn">↻ Refresh charts</button>
-      </section>
+    <!-- engine banner -->
+    <div id="engine" class="engine hidden">
+      <span id="engine-text">The tunnel engine isn't installed yet.</span>
+      <button id="engine-fix" class="btn btn-gold">Install engine</button>
+    </div>
 
-      <section class="list-wrap">
-        <div class="list-head">
-          <span class="col-country">Port of call</span>
-          <span class="col-speed">Speed</span>
-          <span class="col-ping">Ping</span>
-          <span class="col-proto">Transport</span>
-          <span class="col-act"></span>
-        </div>
-        <ul id="locations" class="list">
-          <li class="empty">Hauling in the charts…</li>
-        </ul>
-      </section>
+    <!-- status card -->
+    <section id="status-card" class="card status-card" data-state="idle">
+      <div class="status-row">
+        <span class="lamp"></span>
+        <span id="state-word" class="state-word">In harbour</span>
+        <span id="timer" class="timer"></span>
+      </div>
+      <div id="status" class="status-msg">Charting the free seas…</div>
+      <dl class="facts" id="facts">
+        <div><dt>Port</dt><dd id="f-port">—</dd></div>
+        <div><dt>Relay</dt><dd id="f-relay">—</dd></div>
+        <div><dt>Tunnel IP</dt><dd id="f-ip">—</dd></div>
+        <div><dt>Cargo</dt><dd id="f-bytes">—</dd></div>
+      </dl>
+    </section>
 
-      <footer class="foot">
-        Free locations from the VPN Gate public relay pool · volunteer-run
-        (speeds vary, servers come &amp; go, connect/disconnect is logged) ·
-        GPLv3
-      </footer>
-    </main>
+    <!-- ports panel -->
+    <aside class="card panel">
+      <div class="panel-head">
+        <h2>Ports of Call</h2>
+        <button id="refresh" class="btn btn-icon" title="Refresh the charts">↻</button>
+      </div>
+      <div id="summary" class="summary">Hauling in the charts…</div>
+      <input id="search" class="search" type="search" placeholder="Search a country or city…" autocomplete="off" />
+      <div class="chips" id="providers">
+        <button class="chip on" data-p="all">All</button>
+        <button class="chip" data-p="vpngate">VPN Gate</button>
+        <button class="chip" data-p="riseup">Riseup</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="stealth" checked /> Stealth first (TCP / 443)</label>
+      <ul id="countries" class="countries"></ul>
+      <div id="sources" class="sources"></div>
+    </aside>
+
+    <!-- voyage bar -->
+    <section class="card voyage">
+      <ol id="stages" class="stages">
+        <li data-s="START">Hoist</li>
+        <li data-s="TCP_CONNECT">Row out</li>
+        <li data-s="WAIT">Hail</li>
+        <li data-s="AUTH">Signals</li>
+        <li data-s="GET_CONFIG">Orders</li>
+        <li data-s="ASSIGN_IP">Colours</li>
+        <li data-s="ADD_ROUTES">Routes</li>
+        <li data-s="CONNECTED">Landfall</li>
+      </ol>
+      <div class="voyage-actions">
+        <button id="fastest" class="btn btn-gold">⚓ Sail to the fastest port</button>
+        <button id="anchor" class="btn btn-danger hidden">Drop anchor</button>
+        <button id="logbtn" class="btn">Ship's log</button>
+      </div>
+    </section>
+
+    <!-- log -->
+    <section id="log" class="card log hidden">
+      <div class="log-head">
+        <h3>Ship's log</h3>
+        <span id="logpath" class="logpath"></span>
+        <button id="logclose" class="btn btn-icon">×</button>
+      </div>
+      <pre id="loglines"></pre>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
   </body>
 </html>
