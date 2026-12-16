@@ -27,9 +27,9 @@ android/.idea/
 *.keystore
 *.jks
 
-# Bundled VPN binaries / drivers (fetched at build time, not committed)
-vendor/openvpn/
-vendor/wintun/
+# Bundled VPN binaries / drivers (fetched by desktop/scripts/fetch-vendor.ps1, not committed)
+**/vendor/openvpn/
+**/vendor/wintun/
 *.sys
 
 # Secrets / signing — never commit

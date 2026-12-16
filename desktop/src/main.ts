@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 /** Mirrors the Rust `Location` (serde camelCase) and `core/src/types.ts`. */
 interface Location {
@@ -15,10 +16,17 @@ interface Location {
   port: number | null;
 }
 
-const inTauri = typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== "undefined";
+interface StatusEvent {
+  state: "connecting" | "connected" | "disconnected" | "error";
+  message: string;
+}
+
+const inTauri =
+  typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== "undefined";
 
 let locations: Location[] = [];
 let connectedId: string | null = null;
+let pendingId: string | null = null;
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector(sel) as T;
 
@@ -32,6 +40,12 @@ function flagRegional(code: string): string {
   if (!/^[A-Za-z]{2}$/.test(code)) return "🏴";
   const A = 0x1f1e6;
   return String.fromCodePoint(...[...code.toUpperCase()].map((c) => A + c.charCodeAt(0) - 65));
+}
+
+function buttonLabel(id: string): string {
+  if (id === connectedId) return "Disconnect";
+  if (id === pendingId) return "Connecting…";
+  return "Connect";
 }
 
 function render(): void {
@@ -56,7 +70,8 @@ function render(): void {
       <span class="col-act"></span>`;
     const btn = document.createElement("button");
     btn.className = "btn btn-sm";
-    btn.textContent = l.id === connectedId ? "Disconnect" : "Connect";
+    btn.textContent = buttonLabel(l.id);
+    btn.disabled = pendingId != null && l.id !== connectedId && l.id !== pendingId;
     btn.addEventListener("click", () => (l.id === connectedId ? disconnect() : connect(l)));
     li.querySelector(".col-act")!.appendChild(btn);
     ul.appendChild(li);
@@ -81,32 +96,44 @@ async function loadLocations(): Promise<void> {
 }
 
 async function connect(l: Location): Promise<void> {
-  const ship = $("#ship");
-  ship.classList.add("sailing");
-  setStatus(`Sailing to ${l.country || l.countryCode}…`, "busy");
+  pendingId = l.id;
+  $("#ship").classList.add("sailing");
+  setStatus(`Setting sail to ${l.country || l.countryCode}…`, "busy");
+  render();
   try {
-    const msg = await invoke<string>("connect", { id: l.id });
-    connectedId = l.id;
-    $("#flag").classList.add("planted");
-    setStatus(msg, "up");
-    render();
+    await invoke("tunnel_connect", { id: l.id, ovpnConfig: l.ovpnConfig });
+    // Final state (connected / error) arrives via the tunnel://status event.
   } catch (e) {
-    setStatus(`Failed to connect: ${String(e)}`, "error");
-  } finally {
-    ship.classList.remove("sailing");
+    pendingId = null;
+    $("#ship").classList.remove("sailing");
+    setStatus(`Failed to start tunnel: ${String(e)}`, "error");
+    render();
   }
 }
 
 async function disconnect(): Promise<void> {
   try {
-    const msg = await invoke<string>("disconnect");
-    connectedId = null;
-    $("#flag").classList.remove("planted");
-    setStatus(msg, "idle");
-    render();
+    await invoke("tunnel_disconnect");
   } catch (e) {
     setStatus(`Failed to disconnect: ${String(e)}`, "error");
   }
+}
+
+function applyStatus(s: StatusEvent): void {
+  const kind =
+    s.state === "connected" ? "up" : s.state === "error" ? "error" : s.state === "connecting" ? "busy" : "idle";
+  setStatus(s.message, kind);
+  if (s.state === "connected") {
+    connectedId = pendingId;
+    pendingId = null;
+    $("#flag").classList.add("planted");
+  } else if (s.state === "disconnected" || s.state === "error") {
+    connectedId = null;
+    pendingId = null;
+    $("#flag").classList.remove("planted");
+    $("#ship").classList.remove("sailing");
+  }
+  render();
 }
 
 function sortByStealthThenSpeed(a: Location, b: Location): number {
@@ -121,5 +148,8 @@ window.addEventListener("DOMContentLoaded", () => {
     const pick = [...locations].sort(sortByStealthThenSpeed)[0];
     if (pick) connect(pick);
   });
+  if (inTauri) {
+    listen<StatusEvent>("tunnel://status", (e) => applyStatus(e.payload));
+  }
   loadLocations();
 });
