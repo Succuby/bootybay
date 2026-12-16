@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BootyBay</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <main class="chart">
+      <header class="topbar">
+        <div class="brand">
+          <span class="flag" id="flag">🏴‍☠️</span>
+          <h1>BootyBay</h1>
+        </div>
+        <div class="status" id="status">Charting the free seas…</div>
+      </header>
+
+      <section class="map" id="map">
+        <div class="ship" id="ship">⛵</div>
+        <div class="compass">N</div>
+      </section>
+
+      <section class="controls">
+        <div class="controls-left">
+          <button id="fastest" class="btn btn-gold">Sail to fastest port</button>
+          <label class="stealth">
+            <input type="checkbox" id="stealth" checked />
+            Stealth (prefer TCP/443)
+          </label>
+        </div>
+        <button id="refresh" class="btn">↻ Refresh charts</button>
+      </section>
+
+      <section class="list-wrap">
+        <div class="list-head">
+          <span class="col-country">Port of call</span>
+          <span class="col-speed">Speed</span>
+          <span class="col-ping">Ping</span>
+          <span class="col-proto">Transport</span>
+          <span class="col-act"></span>
+        </div>
+        <ul id="locations" class="list">
+          <li class="empty">Hauling in the charts…</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        Free locations from the VPN Gate public relay pool · volunteer-run
+        (speeds vary, servers come &amp; go, connect/disconnect is logged) ·
+        GPLv3
+      </footer>
+    </main>
+  </body>
+</html>

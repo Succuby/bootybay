@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BootyBay" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#9C6B21</item>
+        <item name="colorOnPrimary">#FFF6E6</item>
+        <item name="android:windowBackground">#E8DEC8</item>
+        <item name="android:statusBarColor">#9C6B21</item>
+    </style>
+</resources>
