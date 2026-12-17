@@ -32,6 +32,7 @@ interface StatusEvent {
   localIp: string | null;
   remoteIp: string | null;
   serverId: string;
+  reason?: string | null;
 }
 interface EngineStatus { installed: boolean; service: string; profileDirOk: boolean; ready: boolean; detail: string }
 
@@ -39,7 +40,7 @@ const inTauri = typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T => document.querySelector(sel) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-const MAX_TRIES = 4;
+const MAX_TRIES = 5;
 const STAGES = ["START", "TCP_CONNECT", "WAIT", "AUTH", "GET_CONFIG", "ASSIGN_IP", "ADD_ROUTES", "CONNECTED"];
 const STAGE_PROGRESS: Record<string, number> = {
   START: 0.06, RESOLVE: 0.1, TCP_CONNECT: 0.2, WAIT: 0.32, AUTH: 0.46, GET_CONFIG: 0.62,
@@ -58,6 +59,10 @@ let voyage: {
   tried: Set<string>;
   current: Server;
   attempts: number;
+  /** /24 networks already tried, and ones that refused us (AUTH_FAILED). */
+  triedNets: Set<string>;
+  badNets: Set<string>;
+  adapterRetried: boolean;
 } | null = null;
 let connected: Server | null = null;
 let connectedAt = 0;
@@ -356,7 +361,10 @@ async function sailTo(s: Server, exact = false): Promise<void> {
     if (inTauri) await invoke("tunnel_disconnect");
   }
   const label = s.provider === "riseup" ? `${s.city}` : displayCountry(s.countryCode, s.country);
-  voyage = { countryCode: s.countryCode, label, tried: new Set(), current: s, attempts: 0 };
+  voyage = {
+    countryCode: s.countryCode, label, tried: new Set(), current: s, attempts: 0,
+    triedNets: new Set(), badNets: new Set(), adapterRetried: false,
+  };
   void exact;
   const at = serverAt(s);
   if (at) chart.setSail(at);
@@ -367,6 +375,7 @@ async function launch(s: Server): Promise<void> {
   if (!voyage) return;
   voyage.current = s;
   voyage.tried.add(s.id);
+  voyage.triedNets.add(net24(s.ip));
   voyage.attempts++;
   const n = voyage.attempts;
   setFacts(s);
@@ -382,11 +391,22 @@ async function launch(s: Server): Promise<void> {
   }
 }
 
+/** Relays in one /24 usually belong to one operator (e.g. VPN Gate's own
+ *  219.100.37.x cluster) and share limits, so spread retries across them. */
+function net24(ip: string): string {
+  return ip.split(".").slice(0, 3).join(".");
+}
+
 function nextCandidate(): Server | null {
   if (!voyage) return null;
+  const v = voyage;
   const same = servers
-    .filter((s) => s.countryCode === voyage!.countryCode && !voyage!.tried.has(s.id))
-    .sort(rank);
+    .filter((s) => s.countryCode === v.countryCode && !v.tried.has(s.id) && !v.badNets.has(net24(s.ip)))
+    .sort((a, b) => {
+      const fa = v.triedNets.has(net24(a.ip)) ? 1 : 0;
+      const fb = v.triedNets.has(net24(b.ip)) ? 1 : 0;
+      return fa - fb || rank(a, b);
+    });
   return same[0] ?? null;
 }
 
@@ -407,6 +427,16 @@ function onStatus(ev: StatusEvent): void {
     chart.arrive(flagUrl(connected.countryCode), label);
     render();
   } else if (ev.state === "error") {
+    if (voyage && ev.reason === "adapter" && !voyage.adapterRetried) {
+      // our side, not the relay's: same relay again on the spare adapter
+      voyage.adapterRetried = true;
+      voyage.attempts--;
+      toast(ev.message);
+      addLog(`[BootyBay] ${ev.message} -> retrying ${voyage.current.ip}:${voyage.current.port} on the spare adapter`);
+      launch(voyage.current);
+      return;
+    }
+    if (voyage && ev.reason === "auth") voyage.badNets.add(net24(voyage.current.ip));
     if (voyage && ev.retryable && voyage.attempts < MAX_TRIES) {
       const next = nextCandidate();
       if (next) {

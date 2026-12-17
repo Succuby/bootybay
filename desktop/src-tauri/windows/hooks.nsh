@@ -27,6 +27,14 @@
   CreateDirectory "$2\BootyBay"
   nsExec::ExecToLog 'icacls "$2\BootyBay" /grant *S-1-5-32-545:(OI)(CI)M'
   Pop $1
+  ; BootyBay's own adapters (pinned with dev-node), so OpenVPN never grabs
+  ; another app's Wintun adapter (Tailscale, WireGuard...).
+  DetailPrint "Creating BootyBay's tunnel adapters..."
+  ReadRegStr $3 HKLM "SOFTWARE\OpenVPN" ""
+  nsExec::ExecToLog `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "if (-not (Get-NetAdapter -Name 'BootyBay' -ErrorAction SilentlyContinue)) { & '$3\bin\tapctl.exe' create --hwid wintun --name 'BootyBay' }"`
+  Pop $1
+  nsExec::ExecToLog `powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "if (-not (Get-NetAdapter -Name 'BootyBay TAP' -ErrorAction SilentlyContinue)) { & '$3\bin\tapctl.exe' create --hwid 'root\tap0901' --name 'BootyBay TAP' }"`
+  Pop $1
   nsExec::ExecToLog 'sc config OpenVPNServiceInteractive start= auto'
   Pop $1
   nsExec::ExecToLog 'sc start OpenVPNServiceInteractive'

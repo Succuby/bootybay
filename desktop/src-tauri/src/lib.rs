@@ -105,6 +105,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
+        .setup(|_| {
+            std::thread::spawn(engine::kill_v01_orphans);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             fetch_servers,
             engine_status,

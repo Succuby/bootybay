@@ -20,6 +20,45 @@ use winreg::RegKey;
 use crate::tunnel::hidden;
 
 const SERVICE: &str = "OpenVPNServiceInteractive";
+/// BootyBay's own adapters, created at install with OpenVPN's tapctl. Using
+/// our own (pinned with `dev-node`) keeps OpenVPN off adapters that belong to
+/// other apps — Tailscale and WireGuard also use Wintun.
+pub const ADAPTER_WINTUN: &str = "BootyBay";
+pub const ADAPTER_TAP: &str = "BootyBay TAP";
+
+/// (BootyBay Wintun adapter present, BootyBay TAP adapter present)
+pub fn adapters() -> (bool, bool) {
+    let out = hidden("netsh")
+        .args(["interface", "show", "interface"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    // Columns: Admin State, State, Type, Interface Name (name is the rest of the line).
+    let names: Vec<String> = out
+        .lines()
+        .filter_map(|l| {
+            let parts: Vec<&str> = l.split_whitespace().collect();
+            (parts.len() >= 4).then(|| parts[3..].join(" "))
+        })
+        .collect();
+    (
+        names.iter().any(|n| n == ADAPTER_WINTUN),
+        names.iter().any(|n| n == ADAPTER_TAP),
+    )
+}
+
+/// v0.1 spawned openvpn.exe from the per-user install and could leave it
+/// running forever. Stop any such orphans (only that old path — never other
+/// OpenVPN processes).
+pub fn kill_v01_orphans() {
+    let script = r#"$old = Join-Path $env:LOCALAPPDATA 'BootyBay'
+Get-CimInstance Win32_Process -Filter "Name='openvpn.exe'" |
+  Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like "$old\*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"#;
+    let _ = hidden("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .output();
+}
 pub const MSI_FEATURES: &str =
     "ADDLOCAL=OpenVPN,OpenVPN.Service,Drivers,Drivers.TAPWindows6,Drivers.Wintun";
 
@@ -104,15 +143,19 @@ pub fn status() -> EngineStatus {
     let installed = key.is_some() && exe_ok;
     let service = service_state();
     let profile_dir_ok = profile_dir().is_ok();
-    let ready = installed && service == "running" && profile_dir_ok;
+    let (has_wintun, has_tap) = adapters();
+    let ready = installed && service == "running" && profile_dir_ok && (has_wintun || has_tap);
     let detail = if ready {
         "Engine ready.".to_string()
     } else if !installed {
         "The tunnel engine (OpenVPN service) is not installed yet.".to_string()
     } else if service != "running" {
         format!("The OpenVPN Interactive Service is {service}.")
-    } else {
+    } else if !profile_dir_ok {
         "BootyBay's profile folder needs setting up.".to_string()
+    } else {
+        "BootyBay needs its own tunnel adapter (so it doesn't clash with Tailscale or other VPNs)."
+            .to_string()
     };
     EngineStatus { installed, service, profile_dir_ok, version, ready, detail }
 }
@@ -156,10 +199,16 @@ if (-not $cfg) {{ $cfg = Join-Path (Get-ItemProperty 'HKLM:\SOFTWARE\OpenVPN').'
 $d = Join-Path $cfg 'BootyBay'
 New-Item -ItemType Directory -Force -Path $d | Out-Null
 icacls $d /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+$base = (Get-ItemProperty 'HKLM:\SOFTWARE\OpenVPN').'(default)'
+$tapctl = Join-Path $base 'bin\tapctl.exe'
+if (-not (Get-NetAdapter -Name '{wintun}' -ErrorAction SilentlyContinue)) {{ & $tapctl create --hwid wintun --name '{wintun}' | Out-Null }}
+if (-not (Get-NetAdapter -Name '{tap}' -ErrorAction SilentlyContinue)) {{ & $tapctl create --hwid 'root\tap0901' --name '{tap}' | Out-Null }}
 Set-Service {svc} -StartupType Automatic
 Start-Service {svc}
 exit 0
 "#,
+        wintun = ADAPTER_WINTUN,
+        tap = ADAPTER_TAP,
         msi = ps_quote(&msi.display().to_string()),
         svc = SERVICE,
         features = MSI_FEATURES,

@@ -64,6 +64,9 @@ pub struct StatusEvent {
     pub local_ip: Option<String>,
     pub remote_ip: Option<String>,
     pub server_id: String,
+    /// Why it failed: "auth" | "tls" | "unreachable" | "adapter" | "timeout" |
+    /// "closed" | "engine" | "control".
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -104,6 +107,24 @@ impl Ev {
                 local_ip,
                 remote_ip,
                 server_id: self.server_id.clone(),
+                reason: None,
+            },
+        );
+    }
+    /// A failed voyage, with a machine-readable reason for the UI's failover.
+    fn fail(&self, message: impl Into<String>, retryable: bool, engine: bool, reason: &str) {
+        let _ = self.app.emit(
+            "tunnel://status",
+            StatusEvent {
+                state: "error".into(),
+                message: message.into(),
+                stage: None,
+                retryable,
+                engine,
+                local_ip: None,
+                remote_ip: None,
+                server_id: self.server_id.clone(),
+                reason: Some(reason.into()),
             },
         );
     }
@@ -114,18 +135,32 @@ impl Ev {
 
 /// Options we add to every profile. Later options win in OpenVPN, so these go
 /// after the provider's profile.
+///
+/// The adapter is always pinned with `dev-node` to BootyBay's own adapter:
+/// without it OpenVPN grabs *any* Wintun adapter on the system — e.g.
+/// Tailscale's, which is busy ("Register ring buffers failed … already
+/// completed"). Wintun is never used unpinned; TAP is the fallback.
 fn overrides(prefer_tap: bool) -> String {
-    let driver = if prefer_tap { "tap-windows6" } else { "wintun" };
+    let (has_wintun, has_tap) = engine::adapters();
+    let use_tap = prefer_tap || !has_wintun;
+    let (driver, node) = if use_tap {
+        ("tap-windows6", has_tap.then_some(engine::ADAPTER_TAP))
+    } else {
+        ("wintun", Some(engine::ADAPTER_WINTUN))
+    };
+    let dev_node = node.map(|n| format!("dev-node \"{n}\"\n")).unwrap_or_default();
     format!(
-        "\n# --- BootyBay ---\nwindows-driver {driver}\nconnect-timeout 12\nconnect-retry-max 1\n\
-server-poll-timeout 12\nhand-window 20\nblock-outside-dns\nverb 3\n"
+        "\n# --- BootyBay ---\nwindows-driver {driver}\n{dev_node}remote-cert-tls server\n\
+connect-timeout 12\nconnect-retry-max 1\nserver-poll-timeout 12\nhand-window 20\n\
+block-outside-dns\nverb 3\n"
     )
 }
 
 /// Drop comments and directives that could run programs or fight our
 /// management channel. Inline blocks (<ca> … </ca>) are kept verbatim.
 fn sanitize(profile: &str) -> String {
-    const DENY: [&str; 18] = [
+    const DENY: [&str; 19] = [
+        "dev-node",
         "up", "down", "script-security", "plugin", "route-up", "route-pre-down", "ipchange",
         "tls-verify", "learn-address", "client-connect", "client-disconnect",
         "auth-user-pass-verify", "management", "log", "log-append", "config", "verb",
@@ -330,7 +365,7 @@ fn run_session(
         Err(e) => {
             if current(&state) {
                 *state.session.lock().unwrap() = None;
-                ev.full("error", e, None, false, true, None, None);
+                ev.fail(e, false, true, "engine");
             }
             return;
         }
@@ -348,17 +383,14 @@ fn run_session(
                 kill_pid(pid);
                 if current(&state) {
                     *state.session.lock().unwrap() = None;
-                    ev.full(
-                        "error",
+                    ev.fail(
                         format!(
                             "OpenVPN started but its control channel never opened ({e}). Log: {}",
                             log_path().display()
                         ),
-                        None,
                         true,
                         false,
-                        None,
-                        None,
+                        "control",
                     );
                 }
                 return;
@@ -403,7 +435,7 @@ fn run_session(
         });
     }
 
-    let mut last_error: Option<(String, bool)> = None; // (message, retryable)
+    let mut last_error: Option<(String, bool, &'static str)> = None; // (message, retryable, reason)
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { break };
         if !current(&state) {
@@ -452,15 +484,15 @@ fn run_session(
             // unix,flags,message
             let msg = rest.splitn(3, ',').nth(2).unwrap_or(rest);
             ev.log(msg);
-            if let Some((text, retry, adapter)) = classify(msg) {
-                if adapter && !state.prefer_tap.load(Ordering::SeqCst) {
+            if let Some((text, retry, reason)) = classify(msg) {
+                if reason == "adapter" {
                     state.prefer_tap.store(true, Ordering::SeqCst);
                 }
-                last_error = Some((text, retry));
+                last_error = Some((text, retry, reason));
             }
         } else if let Some(rest) = line.strip_prefix(">FATAL:") {
             ev.log(rest);
-            last_error.get_or_insert((format!("OpenVPN stopped: {rest}"), true));
+            last_error.get_or_insert((format!("OpenVPN stopped: {rest}"), true, "closed"));
         } else if line.starts_with(">HOLD:") {
             let _ = writer.write_all(b"hold release\n");
         }
@@ -479,21 +511,18 @@ fn run_session(
     if user_stop.load(Ordering::SeqCst) {
         ev.status("disconnected", "Anchors down — disconnected.", None);
     } else if timed_out.load(Ordering::SeqCst) {
-        ev.full(
-            "error",
+        ev.fail(
             format!("No tunnel after {} s — this relay isn't answering.", CONNECT_TIMEOUT.as_secs()),
-            None,
             true,
             false,
-            None,
-            None,
+            "timeout",
         );
-    } else if let Some((msg, retry)) = last_error {
-        ev.full("error", msg, None, retry, false, None, None);
+    } else if let Some((msg, retry, reason)) = last_error {
+        ev.fail(msg, retry, false, reason);
     } else if connected.load(Ordering::SeqCst) {
-        ev.full("error", "The relay closed the tunnel.", None, true, false, None, None);
+        ev.fail("The relay closed the tunnel.", true, false, "closed");
     } else {
-        ev.full("error", "The relay could not be reached.", None, true, false, None, None);
+        ev.fail("The relay could not be reached.", true, false, "unreachable");
     }
 }
 
@@ -511,32 +540,40 @@ fn stage_text(stage: &str) -> String {
     .to_string()
 }
 
-/// (message, retryable, adapter problem)
-fn classify(msg: &str) -> Option<(String, bool, bool)> {
+/// (message, retryable, reason)
+fn classify(msg: &str) -> Option<(String, bool, &'static str)> {
     let m = msg.to_lowercase();
     if m.contains("auth_failed") {
-        return Some(("The relay refused us (AUTH_FAILED).".into(), true, false));
+        return Some((
+            "The relay refused us (AUTH_FAILED) — it is full or busy.".into(),
+            true,
+            "auth",
+        ));
     }
-    if m.contains("tls key negotiation failed") || m.contains("tls handshake failed") {
-        return Some(("The handshake with the relay failed.".into(), true, false));
+    if m.contains("tls key negotiation failed")
+        || m.contains("tls handshake failed")
+        || m.contains("certificate verify failed")
+        || m.contains("tls_error")
+    {
+        return Some(("The handshake with the relay failed.".into(), true, "tls"));
     }
     if m.contains("connection refused")
         || m.contains("connection timed out")
         || m.contains("network is unreachable")
     {
-        return Some(("The relay is not answering.".into(), true, false));
+        return Some(("The relay is not answering.".into(), true, "unreachable"));
     }
     if m.contains("all tap-windows adapters")
         || m.contains("all wintun adapters")
         || m.contains("no wintun adapter")
+        || m.contains("register ring buffers failed")
         || m.contains("cannot open tun")
         || m.contains("requires system privileges")
     {
         return Some((
-            "No free tunnel adapter — trying the spare one. Close other VPN apps if this repeats."
-                .into(),
+            "The tunnel adapter was busy — switching to the spare adapter.".into(),
             true,
-            true,
+            "adapter",
         ));
     }
     None
