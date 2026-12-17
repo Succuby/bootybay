@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "VPN Gate free-relay ingestion for BootyBay (fetch, parse, decode, sort).",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "engines": {
     "node": ">=22.6.0"
   },

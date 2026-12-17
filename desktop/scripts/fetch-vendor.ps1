@@ -10,7 +10,7 @@
   silently, with only: OpenVPN core + Interactive Service + TAP/Wintun drivers
   (no OpenVPN GUI). After that BootyBay itself never needs admin again.
 
-  The binaries are git-ignored; OpenVPN is GPLv2, source offered per NOTICE.md.
+  The binaries are git-ignored; OpenVPN is GPLv2 and shipped unmodified; see NOTICE.md.
   No admin needed to run this script (download only). Re-run to refresh.
 #>
 $ErrorActionPreference = "Stop"

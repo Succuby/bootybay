@@ -14,7 +14,7 @@ connect — nothing else. Locations are free, pulled live from the VPN Gate publ
 relay pool via its CSV API. The engine is OpenVPN (+ Wintun on Windows); the app
 reuses Amnezia materials for UX, optional obfuscation, and an optional self-host
 node. Stealth is on by default (per-location policy). The UI is an 1900 pirate
-map with a sailing ship and a skull-and-crossbones flag. Licence: GPLv3.
+map with a sailing ship and a skull-and-crossbones flag. Licence: MIT (BootyBay code); see NOTICE.md.
 
 ## Build tracks
 - **A — Windows one-click client** (the headline): installer + progress bar,

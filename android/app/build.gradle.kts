@@ -11,10 +11,8 @@ android {
         applicationId = "com.bootybay.vpn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
-        // BootyBay ships arm64 only (PRD §7).
-        ndk { abiFilters += "arm64-v8a" }
+        versionCode = 3
+        versionName = "0.2.1"
     }
 
     buildTypes {
@@ -32,18 +30,23 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { viewBinding = true }
+    // aidl: the OpenVPN for Android remote-control API (src/main/aidl)
+    buildFeatures { aidl = true }
 }
+
+// The UI is the desktop's web UI (desktop/dist, built with `npm run build`),
+// copied into the APK's assets so both platforms share one interface.
+val copyWebUi by tasks.registering(Copy::class) {
+    from(rootProject.file("../desktop/dist"))
+    into(layout.projectDirectory.dir("src/main/assets/web"))
+}
+tasks.named("preBuild") { dependsOn(copyWebUi) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.webkit)
     implementation(libs.material)
     implementation(libs.kotlinx.coroutines.android)
-
-    // TODO (Q-ANDROID-BASE resolved → ics-openvpn): add the OpenVPN engine.
-    // ics-openvpn has no official Maven artifact; integrate it as a Gradle
-    // module (git submodule of schwabe/ics-openvpn → include its `:main`) or a
-    // locally built AAR. BootyBayVpnService will delegate the tunnel to it.
-    // implementation(project(":openvpn"))
+    implementation(libs.androidx.lifecycle.runtime.ktx)
 }

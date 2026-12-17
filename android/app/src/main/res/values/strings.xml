@@ -1,10 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BootyBay</string>
-    <string name="tagline">One-click free VPN · pick a port, set sail</string>
-    <string name="refresh">↻ Refresh charts</string>
-    <string name="loading">Hauling in the charts…</string>
-    <string name="ports_charted">%1$d free ports charted — pick one and set sail.</string>
-    <string name="error_fmt">Couldn\'t reach VPN Gate: %1$s</string>
-    <string name="caveat">Free locations from the VPN Gate public relay pool · volunteer-run (speeds vary, servers come &amp; go, connect/disconnect is logged) · GPLv3</string>
 </resources>

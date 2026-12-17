@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { call, native, on, platform } from "./platform";
 import { WorldChart, type Port } from "./map";
 import { CITY_COORDS, countryAnchor, countryName, flagUrl, homePort, type LonLat } from "./geo";
 
@@ -34,9 +33,8 @@ interface StatusEvent {
   serverId: string;
   reason?: string | null;
 }
-interface EngineStatus { installed: boolean; service: string; profileDirOk: boolean; ready: boolean; detail: string }
+interface EngineStatus { installed: boolean; service: string; profileDirOk: boolean; ready: boolean; detail: string; fixLabel?: string }
 
-const inTauri = typeof (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== "undefined";
 const $ = <T extends HTMLElement = HTMLElement>(sel: string): T => document.querySelector(sel) as T;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -52,7 +50,7 @@ let servers: Server[] = [];
 let loading = false;
 let provider: "all" | "vpngate" | "riseup" = "all";
 let openCountry: string | null = null;
-let engineReady = !inTauri;
+let engineReady = !native;
 let voyage: {
   countryCode: string;
   label: string;
@@ -306,7 +304,7 @@ async function loadServers(): Promise<void> {
   $("#summary").textContent = "Hauling in the charts from VPN Gate, GitHub and Riseup…";
   loading = true;
   try {
-    const cat = inTauri ? await invoke<Catalog>("fetch_servers") : mockCatalog();
+    const cat = native ? await call<Catalog>("fetch_servers") : mockCatalog();
     servers = cat.servers;
     renderSummary(cat);
     render();
@@ -320,13 +318,13 @@ async function loadServers(): Promise<void> {
 }
 
 async function checkEngine(): Promise<void> {
-  if (!inTauri) return;
+  if (!native) return;
   try {
-    const st = await invoke<EngineStatus>("engine_status");
+    const st = await call<EngineStatus>("engine_status");
     engineReady = st.ready;
     $("#engine").classList.toggle("hidden", st.ready);
-    $("#engine-text").textContent = `${st.detail} It needs one admin prompt, once.`;
-    $("#engine-fix").textContent = st.installed ? "Repair engine" : "Install engine";
+    $("#engine-text").textContent = platform === "windows" ? `${st.detail} It needs one admin prompt, once.` : st.detail;
+    $("#engine-fix").textContent = st.fixLabel ?? (st.installed ? "Repair engine" : "Install engine");
   } catch (e) {
     console.warn(e);
   }
@@ -335,10 +333,10 @@ async function checkEngine(): Promise<void> {
 async function repairEngine(): Promise<void> {
   const btn = $<HTMLButtonElement>("#engine-fix");
   btn.disabled = true;
-  btn.textContent = "Answer the admin prompt…";
+  btn.textContent = platform === "android" ? "Opening the store…" : "Answer the admin prompt…";
   try {
-    await invoke<EngineStatus>("repair_engine");
-    toast("Tunnel engine installed. Ready to sail.");
+    await call<EngineStatus>("repair_engine");
+    if (platform === "windows") toast("Tunnel engine installed. Ready to sail.");
   } catch (e) {
     toast(String(e), 7000);
   } finally {
@@ -358,7 +356,7 @@ async function sailTo(s: Server, exact = false): Promise<void> {
     // switching ports: leave quietly first
     connected = null;
     chart.strike();
-    if (inTauri) await invoke("tunnel_disconnect");
+    if (native) await call("tunnel_disconnect");
   }
   const label = s.provider === "riseup" ? `${s.city}` : displayCountry(s.countryCode, s.country);
   voyage = {
@@ -384,7 +382,7 @@ async function launch(s: Server): Promise<void> {
   chart.advance(STAGE_PROGRESS.START);
   render();
   try {
-    if (inTauri) await invoke("tunnel_connect", { serverId: s.id, stealth: stealthOn() });
+    if (native) await call("tunnel_connect", { serverId: s.id, stealth: stealthOn() });
     else mockConnect(s);
   } catch (e) {
     onStatus({ state: "error", message: String(e), stage: null, retryable: false, engine: true, localIp: null, remoteIp: null, serverId: s.id });
@@ -469,7 +467,7 @@ function onStatus(ev: StatusEvent): void {
 async function disconnect(): Promise<void> {
   if (!voyage && !connected) return;
   setCard("busy", "Striking colours", "Dropping anchor…");
-  if (inTauri) await invoke("tunnel_disconnect");
+  if (native) await call("tunnel_disconnect");
   else onStatus({ state: "disconnected", message: "Anchors down — disconnected.", stage: null, retryable: false, engine: false, localIp: null, remoteIp: null, serverId: "" });
 }
 
@@ -556,17 +554,19 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("#logbtn").addEventListener("click", async () => {
     $("#log").classList.toggle("hidden");
     $("#loglines").textContent = logLines.join("\n") || "(nothing logged yet)";
-    if (inTauri) $("#logpath").textContent = await invoke<string>("log_file");
+    if (native) $("#logpath").textContent = await call<string>("log_file");
   });
   $("#logclose").addEventListener("click", () => $("#log").classList.add("hidden"));
 
-  if (inTauri) {
-    listen<StatusEvent>("tunnel://status", (e) => onStatus(e.payload));
-    listen<string>("tunnel://log", (e) => addLog(e.payload));
-    listen<{ bytesIn: number; bytesOut: number }>("tunnel://bytes", (e) => {
-      $("#f-bytes").textContent = `↓ ${fmtBytes(e.payload.bytesIn)} ↑ ${fmtBytes(e.payload.bytesOut)}`;
+  if (native) {
+    on<StatusEvent>("tunnel://status", onStatus);
+    on<string | { line: string }>("tunnel://log", (p) => addLog(typeof p === "string" ? p : p.line));
+    on<{ bytesIn: number; bytesOut: number }>("tunnel://bytes", (p) => {
+      $("#f-bytes").textContent = `↓ ${fmtBytes(p.bytesIn)} ↑ ${fmtBytes(p.bytesOut)}`;
     });
+    on("engine://changed", () => void checkEngine());
   }
+  document.body.dataset.platform = platform;
   setCard("idle", "In harbour", "Charting the free seas…");
   await checkEngine();
   await loadServers();

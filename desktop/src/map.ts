@@ -30,6 +30,8 @@ export class WorldChart {
   private zoomer!: ZoomBehavior<SVGSVGElement, unknown>;
   private k = 1;
   private ready = false;
+  /** centre of the visible map area (between the cards) */
+  private view: [number, number] = [0, 0];
   private t: ZoomTransform = zoomIdentity;
   private w = 0;
   private h = 0;
@@ -92,10 +94,16 @@ export class WorldChart {
     this.h = h;
     this.ready = true;
 
-    // keep the world clear of the ports panel (left) and the voyage bar (bottom)
-    const left = w > 900 ? 372 : 24;
+    // keep the world clear of the cards: ports panel on the left (desktop) or
+    // the status card above / ports sheet below (phone)
+    const mobile = w < 760;
+    const left = mobile ? 8 : w > 900 ? 372 : 24;
+    const right = mobile ? 8 : 24;
+    const top = mobile ? 178 : 70;
+    const bottom = mobile ? Math.round(h * 0.36) + 80 : 84;
+    this.view = [(left + w - right) / 2, (top + h - bottom) / 2];
     this.projection = geoNaturalEarth1().fitExtent(
-      [[left, 70], [w - 24, h - 84]],
+      [[left, top], [w - right, h - bottom]],
       { type: "Sphere" },
     );
     const path = geoPath(this.projection);
@@ -214,7 +222,7 @@ export class WorldChart {
 
   focus(at: LonLat, scale = 3): void {
     const [x, y] = this.px(at);
-    const t = zoomIdentity.translate(this.w / 2, this.h / 2).scale(scale).translate(-x, -y);
+    const t = zoomIdentity.translate(this.view[0], this.view[1]).scale(scale).translate(-x, -y);
     this.svg.transition().duration(900).call(this.zoomer.transform, t);
   }
 
@@ -227,7 +235,7 @@ export class WorldChart {
     const k = Math.max(1, Math.min(5, 0.9 / Math.max(dx / this.w, dy / this.h)));
     const cx = (x1 + x2) / 2;
     const cy = (y1 + y2) / 2;
-    const t = zoomIdentity.translate(this.w / 2, this.h / 2).scale(k).translate(-cx, -cy);
+    const t = zoomIdentity.translate(this.view[0], this.view[1]).scale(k).translate(-cx, -cy);
     this.svg.transition().duration(1100).call(this.zoomer.transform, t);
   }
 

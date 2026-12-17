@@ -1,72 +1,69 @@
-<!-- BootyBay logo goes here: assets/bootybay-logo.png -->
-
 # 🏴‍☠️ BootyBay — One-Click Free VPN
 
-**Double-click. Watch a progress bar. Open it. Pick a location. Connect.** That's
-the whole thing. No accounts, no config, no setup — for you or anyone you share
-it with.
+**Install. Pick a port on the chart. Set sail.** No accounts, no config, no fees.
 
-BootyBay is a **free VPN client** for **Windows** and **Android**, wrapped in an
-1900 pirate-map UI: a parchment chart, a pirate ship that sails to your chosen
-port, and a skull-and-crossbones flag planted when the tunnel is up.
+BootyBay is a free VPN client for **Windows** and **Android**, dressed as an
+antique sea chart: a hand-drawn galleon sails to the country you pick as the
+connection comes up, and plants that country's flag when the tunnel is live.
 
-## Why it's free
-The locations come from the **VPN Gate public relay pool** — thousands of
-volunteer OpenVPN relays across many countries, run by the University of Tsukuba
-/ SoftEther project. No VPS, no cloud bill, no self-hosting required. BootyBay
-fetches that live list, decodes each server's OpenVPN profile, and shows them as
-a plain list by country and speed.
+## Downloads
+Grab the latest from [Releases](https://github.com/Succuby/bootybay/releases):
 
-## How it's built
-Assembled from existing, proven parts rather than a VPN written from scratch:
+- **Windows** — `BootyBay-Setup.exe`. One admin prompt at install; after that
+  BootyBay never needs admin again.
+- **Android** — `BootyBay.apk` (sideload). Tunnels run through the free,
+  open-source **OpenVPN for Android** app
+  ([F-Droid](https://f-droid.org/packages/de.blinkt.openvpn/) /
+  [Google Play](https://play.google.com/store/apps/details?id=de.blinkt.openvpn));
+  BootyBay links you to it on first start.
 
-| Piece | Reused from | Role |
-|---|---|---|
-| Connection engine | **OpenVPN** (community client / openvpn3) | Talks to VPN Gate relays |
-| Network driver | **Wintun** (Windows) | The tunnel interface |
-| Client UX / obfuscation / self-host | **Amnezia** (`amnezia-client`) | Optional DPI-resistance + optional own node |
-| Android tunnel | `VpnService` + OpenVPN library (ics-openvpn-derived) | APK |
-| Free locations | **VPN Gate** CSV API | The location list |
+## Where the free servers come from (~1,100 servers, ~38 countries)
+| Source | What it adds |
+|---|---|
+| [VPN Gate](https://www.vpngate.net) live list | ~100 volunteer relays online right now |
+| [vpngate-list-mirror](https://github.com/GeorgeXie2333/vpngate-list-mirror) (MIT) | ~1,000 more VPN Gate relays whose full VPN session was verified in the last 24 h |
+| [Riseup VPN](https://riseup.net/vpn) | Anonymous gateways in Paris, Amsterdam, Montreal, Miami, Seattle — no account |
 
-Because it reuses OpenVPN (GPLv2) and Amnezia (GPLv3), **BootyBay is GPLv3** —
-itself free and open-source. See [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md).
+## How it works
+**Windows** (Tauri: Rust + WebView2). The installer silently installs the
+official, signed **OpenVPN Community** engine with its Interactive Service and
+creates BootyBay's own tunnel adapters ("BootyBay" Wintun + "BootyBay TAP"),
+so it never clashes with Tailscale, WireGuard or other VPNs. The app stays
+unprivileged: it asks the service to start the tunnel and follows it over
+OpenVPN's password-protected management interface.
 
-## Stealth by default
-BootyBay connects in the stealthiest mode available with zero setup. Because
-obfuscation needs *both ends* to speak it, the policy is per-location:
-- **VPN Gate relays** (third-party): best-available stealth — prefer OpenVPN over
-  **TCP/443** (HTTPS-like), TLS modes over plain UDP.
-- **Your own node** (optional self-host): full **AmneziaWG** junk-packet obfuscation.
+**Android** (Kotlin + WebView). The same chart UI, with a native bridge for
+fetching servers and driving OpenVPN for Android through its public
+remote-control API.
 
-One "off for max speed" switch; on is the default.
-
-## Status
-🚧 Early scaffold. Working today:
-- [`core/`](core/) — **VPN Gate ingestion** (fetch → parse → decode `.ovpn` →
-  stealth-aware sort). Runs live against the real API: `cd core && npm run fetch`.
-
-Next up: Windows one-click client, then the Android APK. Live checklist lives in
-the project plan (`D:\Mastermind\Planning\bootybay\PLAN.md`); the canonical spec
-is PRD v3 (see [`docs/`](docs/)).
+**Both:** profiles are sanitised (no scripts), servers are certificate-checked,
+a 40 s watchdog drops dead relays, and failover tries up to 5 relays in the
+same country, skipping operators that refuse ("AUTH_FAILED").
 
 ## Repository layout
 ```
 Booty Bay/
-├─ core/       VPN Gate ingestion (TypeScript, platform-neutral)   ← works now
-├─ desktop/    Windows one-click client                            ← next
-├─ android/    BootyBay.apk (com.bootybay.vpn)                     ← next
-├─ assets/     logo + map art
-└─ docs/       spec pointers
+├─ desktop/    Windows app (Tauri). The web UI in desktop/src is shared with Android.
+│  ├─ src/            chart UI (TypeScript, d3-geo)
+│  ├─ src-tauri/      Rust backend: sources, engine, tunnel; NSIS installer hooks
+│  └─ scripts/        fetch-vendor.ps1 (downloads the signed OpenVPN MSI), make-icon.mjs
+├─ android/    Android app (com.bootybay.vpn): WebView + Sources.kt + Engine.kt
+├─ core/       early platform-neutral VPN Gate ingestion (TypeScript)
+└─ docs/
 ```
 
-## ⚠️ Honest caveats
-VPN Gate relays are volunteer-run — speeds vary, many are in Japan/Korea, servers
-drop without warning, and VPN Gate's policy **logs connect/disconnect events**.
-BootyBay surfaces speed/ping so you pick good ones and reconnects when a relay
-dies. It is a convenience/geo-unblocking tool built on a public pool, not a
-no-logs privacy guarantee.
+## Build
+- **Windows:** `cd desktop && npm install && powershell scripts/fetch-vendor.ps1 && npm run tauri build`
+- **Android:** `cd desktop && npm run build`, then `cd android && gradle assembleDebug`
+  (the build copies `desktop/dist` into the APK).
 
----
-*BootyBay is free software under the GNU GPL v3. It reuses OpenVPN and Amnezia;
-all trademarks belong to their owners. Use VPN software in accordance with your
-local laws.*
+## ⚠️ Honest caveats
+VPN Gate relays are volunteer-run: speeds vary, many are in Japan/Korea, servers
+drop without warning, and VPN Gate's policy **logs connect/disconnect events**.
+BootyBay is a convenience / geo-unblocking tool built on public pools, not a
+no-logs privacy guarantee. Use VPN software in line with your local laws.
+
+## License
+BootyBay's own code is under the [MIT License](LICENSE). Third-party components
+(OpenVPN, Wintun, map data, flags…) keep their own licenses — see
+[`NOTICE.md`](NOTICE.md). All trademarks belong to their owners.

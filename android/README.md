@@ -1,46 +1,25 @@
-# BootyBay — Android (`com.bootybay.vpn`)
+# BootyBay for Android (`com.bootybay.vpn`)
 
-Native Kotlin app (arm64-v8a) that uses Android's `VpnService`, with the
-OpenVPN engine to be provided by an **ics-openvpn-derived** library
-(Q-ANDROID-BASE, resolved 2026-12-16). Install = open the APK, one permission tap.
+The same chart UI as the Windows app, running in a WebView, with a small native
+bridge:
 
-## What's here (early skeleton)
-- `VpnGate.kt` — Kotlin port of the VPN Gate ingestion (fetch → parse → decode
-  `.ovpn` → read transport → drop dead → sort fastest-first). Mirrors
-  `../core/src/vpngate.ts` and `../desktop/src-tauri/src/vpngate.rs`.
-- `MainActivity.kt` — pulls the live list and shows it; wires the one-time
-  system VPN consent (`VpnService.prepare`) → start the tunnel service.
-- `BootyBayVpnService.kt` — `VpnService` lifecycle skeleton; marks where the
-  decoded profile is handed to the OpenVPN engine.
-- Gradle (Kotlin DSL) + version catalog + manifest + minimal Material3 UI.
+| File | Role |
+|---|---|
+| `MainActivity.kt` | WebView host (`WebViewAssetLoader` serves `assets/web`), JS bridge `window.BootyBayAndroid` |
+| `Sources.kt` | Free servers: VPN Gate live list + GitHub verified pool + Riseup (port of `desktop/src-tauri/src/sources.rs`) |
+| `Engine.kt` | Tunnels via **OpenVPN for Android** (`de.blinkt.openvpn`) and its public remote-control API |
+| `aidl/de/blinkt/openvpn/api/*` | That API's definition files (exempt from the GPL by their author) |
 
-## OpenVPN engine (B1, in progress)
-`schwabe/ics-openvpn` is now vendored as a git submodule at
-[`ics-openvpn/`](ics-openvpn/) (with its native submodules: openssl, openvpn,
-openvpn3, mbedtls, lz4, asio). Two things remain to make Connect tunnel:
+## Why OpenVPN for Android
+Building an OpenVPN engine into the APK means compiling OpenVPN + OpenSSL with
+the NDK. Instead, BootyBay drives the free, open-source OpenVPN for Android app
+(F-Droid / Google Play) through the API it publishes for exactly this: BootyBay
+picks the server and builds the profile, that app runs the tunnel and reports
+its state back. On first start BootyBay offers a button to install it.
 
-1. **Build the native engine.** ics-openvpn compiles OpenVPN + OpenSSL from C
-   via the NDK (cmake + swig + perl). It builds cleanly on **Linux**; on Windows
-   it's painful and this PC currently lacks the NDK/cmake and has no working WSL.
-   **Recommended path: a GitHub Actions (Linux) build** that produces the APK as
-   a CI artifact — reproducible, no local native toolchain needed.
-2. **Consume it.** ics-openvpn's `:main` is an *application* module, so it can't
-   be a plain `implementation(project(...))` dependency. Either add a thin
-   library shim around it, or build its APK/AAR in CI. Then delegate from
-   `BootyBayVpnService` using `de.blinkt.openvpn` (`ConfigParser` → `VpnProfile`
-   → `VPNLaunchHelper.startOpenVpn`).
-- **Launcher icon.** Uses the Android default for now; the pirate logo
-  (`../assets/bootybay-logo.png`) comes later via Asset Studio / mipmaps.
-- Pirate-map UI (ship/flag) — currently a plain list; the map comes with the engine.
-
-## Build (needs toolchain not yet installed)
-Requires a JDK 17 and the Android SDK (via Android Studio, or `sdkmanager`).
-The Gradle **wrapper jar** is not committed — generate it once with
-`gradle wrapper` or by opening the project in Android Studio, then:
-
-```powershell
-cd "D:\claude app\Booty Bay\android"
-.\gradlew.bat assembleDebug      # → app/build/outputs/apk/debug/app-debug.apk
+## Build
 ```
-
-Release APKs must be signed (`*.keystore` is git-ignored; never commit it).
+cd ../desktop && npm install && npm run build      # the shared web UI -> desktop/dist
+cd ../android && gradle assembleDebug              # copies desktop/dist into the APK
+```
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
